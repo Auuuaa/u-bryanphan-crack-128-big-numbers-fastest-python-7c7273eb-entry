@@ -25,11 +25,13 @@ def build_tables():
     PRIMES = primes
     # 168 prima pertama berada di bawah 1000.
     PRIMORIAL = prod(primes[:168])
-    # Hasil kali prima sisanya dibuat per potongan agar akumulator
-    # perkalian berurutan tidak tumbuh terlalu besar sejak awal.
+    # Hasil kali prima sisanya dibuat dua tingkat (potongan 32 prima,
+    # lalu kelompok 8 hasil potongan) agar akumulator perkalian
+    # berurutan tidak tumbuh terlalu besar sejak awal; bentuk ini
+    # terukur lebih murah daripada potongan 128 satu tingkat.
     rest = primes[168:]
-    chunks = [prod(rest[i:i + 128]) for i in range(0, len(rest), 128)]
-    MEDIUM = prod(chunks)
+    chunks = [prod(rest[i:i + 32]) for i in range(0, len(rest), 32)]
+    MEDIUM = prod(prod(chunks[i:i + 8]) for i in range(0, len(chunks), 8))
 
 
 def is_prime(n):
@@ -65,12 +67,14 @@ def is_prime(n):
 def rho(n):
     # Pollard rho bentuk Brent: titik x diam selama satu ronde, y maju
     # sejauh r langkah tanpa gcd, lalu r langkah lagi sambil mengumpulkan
-    # hasil kali selisih; gcd diambil tiap 64 langkah.
+    # hasil kali selisih; gcd diambil tiap 32 langkah. Ronde awal 32 dan
+    # batch 32 mengurangi langkah berlebih pada faktor kecil-menengah
+    # dibanding 64/64 (dihitung dari langkah deterministik contoh kit).
     c = 1
     while True:
         y = 2
         q = 1
-        r = 64
+        r = 32
         g = 1
         x = y
         ys = y
@@ -88,11 +92,10 @@ def rho(n):
             k = 0
             while k < r:
                 ys = y
+                # q dimodulo tiap 4 langkah: akumulator tetap di bawah
+                # n**4 sehingga perkalian q lebih murah daripada mod
+                # tiap 8 langkah, tanpa menambah jumlah gcd.
                 for _ in range(8):
-                    y = (y * y + c) % n; q *= x - y
-                    y = (y * y + c) % n; q *= x - y
-                    y = (y * y + c) % n; q *= x - y
-                    y = (y * y + c) % n; q *= x - y
                     y = (y * y + c) % n; q *= x - y
                     y = (y * y + c) % n; q *= x - y
                     y = (y * y + c) % n; q *= x - y
@@ -101,7 +104,7 @@ def rho(n):
                 g = gcd(q, n)
                 if g != 1:
                     break
-                k += 64
+                k += 32
             r += r
         if g == 1:
             c += 1
@@ -139,8 +142,12 @@ def small_factors(g, start):
 
 
 def collect(n, out, medium_done):
-    # n > 1 dan tidak mempunyai faktor prima di bawah 1000.
-    if n < 1018081:
+    # n > 1 dan tidak mempunyai faktor prima di bawah 1000, jadi
+    # n < 1009**2 pasti prima. Bila medium_done, n juga bebas faktor
+    # prima sampai 10000 (sifat ini diwarisi subfaktor rho/kuadrat/kubus
+    # dari induknya), jadi ambangnya naik ke 10007**2 dan Miller-Rabin
+    # bisa dilewati untuk subfaktor kecil yang pasti prima.
+    if n < (100140049 if medium_done else 1018081):
         out.append(n)
         return
     if is_prime(n):
